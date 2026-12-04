@@ -747,9 +747,11 @@
           </div>
         </div>
 
-        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+        <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
           <button id="btnSaveVocab" class="btn btn-green" type="submit">+ Lưu từ vựng</button>
+          <button id="btnAutoFill" class="btn btn-purple" type="button">✨ Tự động điền</button>
           <button id="btnCancelEdit" class="btn hidden" type="button">Hủy sửa</button>
+          <span id="autoFillStatus" style="font-size:12px; color:var(--muted);"></span>
         </div>
       </form>
 
@@ -1043,6 +1045,119 @@
     });
 
     btnCancelEdit.addEventListener("click", resetEditorForm);
+
+    const inpWord = document.getElementById("inpWord");
+    const inpVi = document.getElementById("inpVi");
+    const inpIpa = document.getElementById("inpIpa");
+    const inpStress = document.getElementById("inpStress");
+    const inpExEn = document.getElementById("inpExEn");
+    const inpExVi = document.getElementById("inpExVi");
+    const btnAutoFill = document.getElementById("btnAutoFill");
+    const autoFillStatus = document.getElementById("autoFillStatus");
+    let autoFillTimer = null;
+    let lastAutoFilledWord = "";
+
+    async function translateEnToVi(text) {
+      if (!text) return "";
+      try {
+        const res = await fetch(
+          `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=en|vi`
+        );
+        if (!res.ok) return "";
+        const data = await res.json();
+        return (data && data.responseData && data.responseData.translatedText) ? data.responseData.translatedText.trim() : "";
+      } catch (_) {
+        return "";
+      }
+    }
+
+    async function lookupDictionary(word) {
+      const clean = word.trim().toLowerCase();
+      if (!clean) return { ipa: "", example: "" };
+      try {
+        const res = await fetch(
+          `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(clean)}`
+        );
+        if (!res.ok) return { ipa: "", example: "" };
+        const data = await res.json();
+        const entry = Array.isArray(data) ? data[0] : null;
+        if (!entry) return { ipa: "", example: "" };
+
+        let ipa = entry.phonetic || "";
+        if (!ipa && Array.isArray(entry.phonetics)) {
+          const found = entry.phonetics.find(p => p && p.text);
+          if (found) ipa = found.text;
+        }
+
+        let example = "";
+        if (Array.isArray(entry.meanings)) {
+          for (const m of entry.meanings) {
+            if (!Array.isArray(m.definitions)) continue;
+            const defWithEx = m.definitions.find(d => d && d.example);
+            if (defWithEx) {
+              example = defWithEx.example;
+              break;
+            }
+          }
+        }
+        return { ipa, example };
+      } catch (_) {
+        return { ipa: "", example: "" };
+      }
+    }
+
+    async function autoFillFromEnglish(forceOverwrite = false) {
+      const word = inpWord.value.trim();
+      if (!word) {
+        autoFillStatus.textContent = "Hãy nhập từ tiếng Anh trước.";
+        return;
+      }
+
+      lastAutoFilledWord = word.toLowerCase();
+      btnAutoFill.disabled = true;
+      autoFillStatus.textContent = "Đang tra từ và dịch tự động...";
+
+      const [dict, viMeaning] = await Promise.all([
+        lookupDictionary(word),
+        translateEnToVi(word)
+      ]);
+
+      if (viMeaning && (forceOverwrite || !inpVi.value.trim())) {
+        inpVi.value = viMeaning.toLowerCase();
+      }
+      if (dict.ipa && (forceOverwrite || !inpIpa.value.trim())) {
+        inpIpa.value = dict.ipa;
+      }
+      if (forceOverwrite || !inpStress.value.trim()) {
+        inpStress.value = word;
+      }
+
+      const exEn = dict.example || `I am practicing the word "${word}" today.`;
+      if (forceOverwrite || !inpExEn.value.trim()) {
+        inpExEn.value = exEn;
+      }
+
+      if (forceOverwrite || !inpExVi.value.trim()) {
+        const exVi = await translateEnToVi(exEn);
+        if (exVi) inpExVi.value = exVi;
+      }
+
+      btnAutoFill.disabled = false;
+      autoFillStatus.textContent = "✓ Đã tự động điền (bạn có thể sửa lại nếu muốn).";
+    }
+
+    btnAutoFill.addEventListener("click", () => autoFillFromEnglish(true));
+
+    inpWord.addEventListener("input", () => {
+      clearTimeout(autoFillTimer);
+      const val = inpWord.value.trim();
+      if (!val || Number(editIndexInput.value) !== -1) return;
+      autoFillTimer = setTimeout(() => {
+        if (inpWord.value.trim().toLowerCase() !== lastAutoFilledWord && !inpVi.value.trim()) {
+          autoFillFromEnglish(false);
+        }
+      }, 700);
+    });
 
     document.getElementById("btnResetDefault").addEventListener("click", () => {
       if (!confirm("Khôi phục lại toàn bộ 19 từ gốc của Buổi 12?")) return;
