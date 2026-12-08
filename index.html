@@ -582,11 +582,23 @@
     @media (max-width: 820px) {
       .vocab-grid, .form-grid { grid-template-columns: repeat(2, 1fr); }
       .lab-grid, .audio-actions, .quiz-options { grid-template-columns: 1fr; }
+      .topbar { flex-direction: column; align-items: stretch; }
+      .mode-switch { width: 100%; justify-content: stretch; }
+      .mode-switch .btn-mode { flex: 1; text-align: center; justify-content: center; }
     }
 
     @media (max-width: 520px) {
+      .container { padding: 12px 10px 32px; }
+      .topbar { padding: 12px; gap: 10px; }
+      .brand-block h1 { font-size: 18px; }
+      .flashcard { padding: 18px 14px; }
       .vocab-grid, .form-grid { grid-template-columns: 1fr; }
-      .word-main { font-size: 30px; }
+      .word-main { font-size: 28px; }
+      .btn { min-height: 44px; padding: 10px 14px; }
+      .kbd-hint { display: none; }
+      .record-actions { flex-direction: column; }
+      .record-actions .btn { width: 100%; justify-content: center; }
+      input, select, textarea { font-size: 16px !important; }
     }
   </style>
 </head>
@@ -1399,18 +1411,78 @@
       }
     }
 
+    const isMobileDevice = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+
+    function finishRecordingUI() {
+      isRecording = false;
+      btnRecord.textContent = "● Bắt đầu ghi âm";
+    }
+
     async function toggleRecording() {
+      const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+
       if (!isRecording) {
+        latestTranscript = "";
+
+        // Trên điện thoại, chạy SpeechRecognition độc lập để tránh xung đột micro với MediaRecorder
+        if (isMobileDevice && SpeechRec) {
+          try {
+            recognition = new SpeechRec();
+            recognition.lang = "en-US";
+            recognition.interimResults = true;
+            recognition.continuous = false;
+            recognition.maxAlternatives = 1;
+
+            recognition.onresult = event => {
+              const transcript = Array.from(event.results)
+                .map(r => r[0].transcript)
+                .join(" ");
+              latestTranscript = transcript;
+              heardOutput.innerHTML = `Đang nghe: <strong>"${transcript}"</strong>`;
+            };
+
+            recognition.onerror = event => {
+              finishRecordingUI();
+              const errMap = {
+                "not-allowed": "Chưa cấp quyền micro cho trình duyệt.",
+                "no-speech": "Không nghe thấy giọng nói, hãy thử lại.",
+                "audio-capture": "Không tìm thấy micro hoặc micro đang bận.",
+                "network": "Lỗi mạng khi nhận diện giọng nói."
+              };
+              scoreStatus.textContent = errMap[event.error] || `Lỗi nhận diện (${event.error})`;
+            };
+
+            recognition.onend = () => {
+              if (isRecording) {
+                finishRecordingUI();
+                applyScore(latestTranscript);
+              }
+            };
+
+            recognition.start();
+            isRecording = true;
+            btnRecord.textContent = "■ Dừng ghi âm";
+            scoreStatus.textContent = "Đang nghe...";
+            heardOutput.innerHTML = `Đang nghe... <strong>Hãy đọc từ tiếng Anh</strong>`;
+          } catch (err) {
+            finishRecordingUI();
+            alert("Trình duyệt điện thoại chưa hỗ trợ hoặc chưa cấp quyền micro.");
+          }
+          return;
+        }
+
         try {
           const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
           audioChunks = [];
-          latestTranscript = "";
-          mediaRecorder = new MediaRecorder(stream);
+          const mimeType = MediaRecorder.isTypeSupported("audio/webm")
+            ? "audio/webm"
+            : (MediaRecorder.isTypeSupported("audio/mp4") ? "audio/mp4" : "");
+          mediaRecorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
           mediaRecorder.ondataavailable = e => {
             if (e.data.size > 0) audioChunks.push(e.data);
           };
           mediaRecorder.onstop = () => {
-            const blob = new Blob(audioChunks, { type: "audio/webm" });
+            const blob = new Blob(audioChunks, { type: mimeType || "audio/webm" });
             if (audioUrl) URL.revokeObjectURL(audioUrl);
             audioUrl = URL.createObjectURL(blob);
             btnPlayBack.disabled = false;
@@ -1419,7 +1491,6 @@
           };
           mediaRecorder.start();
 
-          const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
           if (SpeechRec) {
             recognition = new SpeechRec();
             recognition.lang = "en-US";
@@ -1431,6 +1502,7 @@
               latestTranscript = transcript;
               heardOutput.innerHTML = `Đang nghe: <strong>"${transcript}"</strong>`;
             };
+            recognition.onerror = () => {};
             recognition.start();
           }
 
@@ -1441,11 +1513,13 @@
           alert("Không thể truy cập micro. Hãy cấp quyền micro cho trình duyệt hoặc mở qua localhost/HTTPS.");
         }
       } else {
-        isRecording = false;
-        btnRecord.textContent = "● Bắt đầu ghi âm";
+        finishRecordingUI();
         if (mediaRecorder && mediaRecorder.state !== "inactive") mediaRecorder.stop();
         if (recognition) {
           try { recognition.stop(); } catch (_) {}
+        }
+        if (isMobileDevice && SpeechRec) {
+          setTimeout(() => applyScore(latestTranscript), 150);
         }
       }
     }
