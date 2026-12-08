@@ -709,7 +709,10 @@
     <section id="editorPanel" class="editor-panel">
       <div class="lab-header">
         <span class="lab-tag">CHỈNH SỬA TRỰC TIẾP TRÊN WEB</span>
-        <button id="btnResetDefault" class="btn btn-sm" type="button">↺ Khôi phục 19 từ gốc</button>
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+          <select id="sessionSelect" class="btn btn-sm" aria-label="Chọn buổi học"></select>
+          <button id="btnAddSession" class="btn btn-sm btn-primary" type="button">+ Thêm buổi mới</button>
+        </div>
       </div>
       <h2 id="editorHeading" style="font-size:18px; margin-top:6px;">Thêm từ vựng mới</h2>
       <p style="font-size:12px; color:var(--muted);">
@@ -806,7 +809,10 @@
       { word: "mystery", ipa: "/ˈmɪs.tər.i/", stress: "MYS-ter-y", vi: "điêu bí ẩn", exEn: "How the file disappeared remains a mystery.", exVi: "Tại sao tệp tin biến mất vẫn là một điều bí ẩn." }
     ];
 
-    function loadCards() {
+    const SESSIONS_KEY = "daily_speaking_sessions_v1";
+    const CURRENT_SESSION_KEY = "daily_speaking_current_session_v1";
+
+    function loadInitialCards() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
         if (raw) {
@@ -817,13 +823,40 @@
       return INITIAL_VOCAB.map(x => ({ ...x }));
     }
 
-    function saveCards() {
+    function loadSessions() {
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(cards));
+        const raw = localStorage.getItem(SESSIONS_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        }
+      } catch (_) {}
+      return [{ id: 1, number: 1, name: "Buổi 1", cards: loadInitialCards() }];
+    }
+
+    let sessions = loadSessions();
+    let currentSessionId = Number(localStorage.getItem(CURRENT_SESSION_KEY)) || sessions[0].id;
+    if (!sessions.some(s => s.id === currentSessionId)) {
+      currentSessionId = sessions[0].id;
+    }
+
+    function getCurrentSession() {
+      return sessions.find(s => s.id === currentSessionId) || sessions[0];
+    }
+
+    function saveSessions() {
+      try {
+        localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessions));
+        localStorage.setItem(CURRENT_SESSION_KEY, String(currentSessionId));
       } catch (_) {}
     }
 
-    let cards = loadCards();
+    function saveCards() {
+      getCurrentSession().cards = cards;
+      saveSessions();
+    }
+
+    let cards = getCurrentSession().cards;
     let currentIndex = 0;
     let isFlipped = false;
     let listHidden = false;
@@ -845,10 +878,26 @@
     const vocabGrid = document.getElementById("vocabGrid");
     const vocabSection = document.getElementById("vocabSection");
 
+    const sessionSelect = document.getElementById("sessionSelect");
+
+    function renderSessionSelect() {
+      if (!sessionSelect) return;
+      sessionSelect.innerHTML = "";
+      sessions.forEach(s => {
+        const opt = document.createElement("option");
+        opt.value = String(s.id);
+        opt.textContent = `${s.name} (${s.cards.length} từ)`;
+        if (s.id === currentSessionId) opt.selected = true;
+        sessionSelect.appendChild(opt);
+      });
+    }
+
     function updateCounts() {
       const n = cards.length;
-      vocabListTitle.textContent = `Danh sách từ vựng Buổi 12 (${n} từ)`;
+      const session = getCurrentSession();
+      vocabListTitle.textContent = `Danh sách từ vựng ${session.name} (${n} từ)`;
       counterPill.textContent = n ? `Thẻ ${currentIndex + 1} / ${n}` : "Thẻ 0 / 0";
+      renderSessionSelect();
     }
 
     function render() {
@@ -1178,12 +1227,33 @@
       }, 700);
     });
 
-    document.getElementById("btnResetDefault").addEventListener("click", () => {
-      if (!confirm("Khôi phục lại toàn bộ 19 từ gốc của Buổi 12?")) return;
-      cards = INITIAL_VOCAB.map(x => ({ ...x }));
+    document.getElementById("btnAddSession").addEventListener("click", () => {
+      const maxNum = sessions.reduce((max, s) => Math.max(max, Number(s.number) || 0), 0);
+      const nextNum = maxNum + 1;
+      const newSession = {
+        id: Date.now(),
+        number: nextNum,
+        name: `Buổi ${nextNum}`,
+        cards: []
+      };
+      sessions.push(newSession);
+      currentSessionId = newSession.id;
+      cards = newSession.cards;
       currentIndex = 0;
       isFlipped = false;
-      saveCards();
+      saveSessions();
+      resetEditorForm();
+      render();
+    });
+
+    sessionSelect.addEventListener("change", () => {
+      const nextId = Number(sessionSelect.value);
+      if (!sessions.some(s => s.id === nextId)) return;
+      currentSessionId = nextId;
+      cards = getCurrentSession().cards;
+      currentIndex = 0;
+      isFlipped = false;
+      saveSessions();
       resetEditorForm();
       render();
     });
