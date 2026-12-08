@@ -785,7 +785,10 @@
     </section>
   </div>
 
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
   <script>
+    const FIREBASE_DATABASE_URL = ""; // Dán URL Firebase Realtime Database vào đây (ví dụ: https://your-app-default-rtdb.firebaseio.com)
     const STORAGE_KEY = "daily_speaking_buoi12_vocab_v1";
 
     const INITIAL_VOCAB = [
@@ -845,10 +848,56 @@
       return sessions.find(s => s.id === currentSessionId) || sessions[0];
     }
 
+    let firebaseRef = null;
+    let isApplyingRemoteUpdate = false;
+
+    function syncToFirebase() {
+      if (!firebaseRef || isApplyingRemoteUpdate) return;
+      try {
+        firebaseRef.set(sessions);
+      } catch (_) {}
+    }
+
     function saveSessions() {
       try {
         localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessions));
         localStorage.setItem(CURRENT_SESSION_KEY, String(currentSessionId));
+      } catch (_) {}
+      syncToFirebase();
+    }
+
+    function initFirebaseSync() {
+      if (!FIREBASE_DATABASE_URL || typeof firebase === "undefined") return;
+      try {
+        if (!firebase.apps.length) {
+          firebase.initializeApp({ databaseURL: FIREBASE_DATABASE_URL });
+        }
+        firebaseRef = firebase.database().ref("speaking_sessions");
+        firebaseRef.on("value", (snapshot) => {
+          const data = snapshot.val();
+          if (Array.isArray(data) && data.length > 0) {
+            isApplyingRemoteUpdate = true;
+            sessions = data.map(s => ({
+              id: s.id,
+              number: s.number,
+              name: s.name,
+              cards: Array.isArray(s.cards) ? s.cards : []
+            }));
+            if (!sessions.some(s => s.id === currentSessionId)) {
+              currentSessionId = sessions[0].id;
+            }
+            cards = getCurrentSession().cards;
+            if (currentIndex >= cards.length) currentIndex = Math.max(0, cards.length - 1);
+            try {
+              localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessions));
+              localStorage.setItem(CURRENT_SESSION_KEY, String(currentSessionId));
+            } catch (_) {}
+            render();
+            isApplyingRemoteUpdate = false;
+          } else if (data === null) {
+            syncToFirebase();
+          }
+        });
       } catch (_) {}
     }
 
@@ -890,7 +939,8 @@
       isFlipped = false;
       saveSessions();
       resetEditorForm();
-      render();
+      initFirebaseSync();
+    render();
     }
 
     function renderSessionSelect() {
@@ -974,7 +1024,8 @@
           currentIndex = idx;
           isFlipped = false;
           resetScoreUI();
-          render();
+          initFirebaseSync();
+    render();
           speakText(item.word);
         });
         vocabGrid.appendChild(div);
@@ -990,7 +1041,8 @@
     function flipCard() {
       if (!cards.length) return;
       isFlipped = !isFlipped;
-      render();
+      initFirebaseSync();
+    render();
     }
 
     function nextCard() {
@@ -998,7 +1050,8 @@
         currentIndex++;
         isFlipped = false;
         resetScoreUI();
-        render();
+        initFirebaseSync();
+    render();
       }
     }
 
@@ -1007,7 +1060,8 @@
         currentIndex--;
         isFlipped = false;
         resetScoreUI();
-        render();
+        initFirebaseSync();
+    render();
       }
     }
 
@@ -1081,7 +1135,8 @@
           saveCards();
           if (currentIndex >= cards.length) currentIndex = Math.max(0, cards.length - 1);
           if (Number(editIndexInput.value) === idx) resetEditorForm();
-          render();
+          initFirebaseSync();
+    render();
         });
         manageList.appendChild(row);
       });
@@ -1111,7 +1166,8 @@
 
       saveCards();
       resetEditorForm();
-      render();
+      initFirebaseSync();
+    render();
     });
 
     btnCancelEdit.addEventListener("click", resetEditorForm);
@@ -1268,7 +1324,8 @@
       isFlipped = false;
       saveSessions();
       resetEditorForm();
-      render();
+      initFirebaseSync();
+    render();
     });
 
     sessionSelect.addEventListener("change", () => {
@@ -1530,7 +1587,8 @@
       currentIndex = 0;
       isFlipped = false;
       resetScoreUI();
-      render();
+      initFirebaseSync();
+    render();
     });
 
     document.getElementById("btnToggleList").addEventListener("click", e => {
@@ -1552,6 +1610,7 @@
       }
     });
 
+    initFirebaseSync();
     render();
   </script>
 </body>
