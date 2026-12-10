@@ -531,6 +531,20 @@
       background: var(--primary-soft);
     }
 
+    .vocab-item.below-target {
+      border-color: #ef4444;
+      background: #fef2f2;
+    }
+
+    .vocab-item.below-target .vocab-word {
+      color: #dc2626;
+    }
+
+    .vocab-item.below-target.active {
+      border-color: #dc2626;
+      background: #fee2e2;
+    }
+
     .vocab-word { font-size: 14px; font-weight: 700; color: var(--text); }
     .vocab-ipa { font-size: 11px; color: var(--muted); margin: 2px 0; }
     .vocab-vi { font-size: 12px; color: var(--muted); }
@@ -1022,11 +1036,19 @@
       renderManageList();
     }
 
+    const wordScores = {};
+
+    function getWordScoreKey(word) {
+      return `${currentSessionId}::${String(word || "").toLowerCase()}`;
+    }
+
     function renderVocabList() {
       vocabGrid.innerHTML = "";
       cards.forEach((item, idx) => {
         const div = document.createElement("div");
-        div.className = "vocab-item" + (idx === currentIndex ? " active" : "");
+        const score = wordScores[getWordScoreKey(item.word)];
+        const isBelowTarget = score !== undefined && score < 90;
+        div.className = "vocab-item" + (idx === currentIndex ? " active" : "") + (isBelowTarget ? " below-target" : "");
         div.innerHTML = `
           <div class="vocab-word">${escapeHtml(item.word)}</div>
           <div class="vocab-ipa">${escapeHtml(item.ipa || "")}</div>
@@ -1397,6 +1419,7 @@
       if (!cards.length) return;
       const targetWord = cards[currentIndex].word;
       const pct = scorePronunciation(targetWord, spokenText || latestTranscript);
+      wordScores[getWordScoreKey(targetWord)] = pct;
       heardOutput.innerHTML = `Hệ thống nghe được: <strong>"${spokenText || "(không nhận diện được)"}"</strong>`;
       scorePercent.textContent = `${pct}%`;
       scoreBar.style.width = `${pct}%`;
@@ -1409,6 +1432,7 @@
         scoreStatus.textContent = `Cần ≥ 90% (${pct}%)`;
         scoreStatus.classList.remove("pass");
       }
+      renderVocabList();
     }
 
     const isMobileDevice = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
